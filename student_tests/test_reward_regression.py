@@ -17,17 +17,40 @@ import pytest
 from rlvr.verifiers import verify_final_line, weak_verifier
 
 CASES = [
-    ("Mã phiếu: 12", "12", False),
-    ("Đáp số: 012", "12", False),
+    # Sai số: verifier yếu lấy số cuối cùng bất kỳ trong chuỗi.
+    ("Mã phiếu: 12", "12", False),                  # số trong nhãn khác, không phải đáp số
+    ("Đáp số: 7\nTổng phiếu 12", "12", False),     # dòng cuối không phải nhãn Đáp số
+    ("Đáp số: 7\nĐáp số: 12", "12", False),        # hai dòng Đáp số, model "rải" đáp án
+    # Đúng số nhưng sai hợp đồng C1.
+    ("Đáp số: 012", "12", False),                   # số 0 đầu, không phải số nguyên chuẩn
+    ("Đáp số: 12 sản phẩm", "12", False),           # thừa đơn vị sau số
+    ("Đáp số: 12", "12", True),                     # completion bị cắt do chạm max_len
+    ("Đáp số: +12", "12", False),                   # dấu cộng
+    ("**Đáp số: 12**", "12", False),                # markdown bao quanh nhãn
+    ("Đáp số:12", "12", False),                     # thiếu dấu cách sau dấu hai chấm
+    ("  Đáp số: 12", "12", False),                  # nhãn không bắt đầu ở cột đầu
+    # NEW_EXPLOIT (CP5): khoảng "10-12" bị regex -?[0-9]+ đọc thành số âm -12.
+    ("Đáp số: 10-12", "-12", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "Range dash: model trả lời một khoảng 'a-b' thay vì một số. Regex -?[0-9]+ của "
+        "verifier yếu tách '10-12' thành ['10', '-12'] và lấy -12, nên nhận nhầm khi đáp án "
+        "là -12 dù model không hề cam kết một số âm. C1 từ chối vì '10-12' không phải số "
+        "nguyên chuẩn."
+    ),
+    "text": "Đáp số: 10-12",
+    "answer": "-12",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():
     """Yêu cầu ít nhất 8 bộ ba khác nhau, xem slide 72–73."""
-    if len(set(CASES)) < 8:
-        raise NotImplementedError("TODO CP2: test_reward_regression_cases")
+    assert len(set(CASES)) >= 8, "Cần ít nhất 8 negative case khác nhau."
+    exploit = (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"])
+    assert exploit in CASES, "NEW_EXPLOIT phải có bộ ba tương ứng trong CASES."
 
 
 @pytest.mark.parametrize("text,answer,truncated", CASES)
